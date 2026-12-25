@@ -1,0 +1,48 @@
+diff --git a/app/src/main/java/ai/antigem/data/automation/AndroidAutomation.kt b/app/src/main/java/ai/antigem/data/automation/AndroidAutomation.kt
+index 9a6f2ae..9878542 100644
+--- a/app/src/main/java/ai/antigem/data/automation/AndroidAutomation.kt
++++ b/app/src/main/java/ai/antigem/data/automation/AndroidAutomation.kt
+@@ -228,6 +228,10 @@ object AndroidAutomation {
+             "uri" to prop("string", "Data URI"),
+             "package" to prop("string", "Only open in this app")
+         ))
++        put(tool("android_call", "Call a phone number. Always tell the user the number and get a clear yes first. With shell access (ADB, Shizuku or root) the call is placed; without, the dialer opens and the user taps Call.",
++            listOf("number"),
++            "number" to prop("string", "Phone number: digits with an optional leading +")
++        ))
+         put(tool("android_wait_for", "Wait until text appears (or disappears) on screen, or, without text, until the screen stops changing.", emptyList(),
+             "text" to prop("string", "Text or description to wait for"),
+             "gone" to prop("boolean", "Wait for the text to disappear instead"),
+@@ -307,6 +311,7 @@ object AndroidAutomation {
+                 "android_list_apps" -> listApps(context, args.optString("filter"))
+                 "android_launch_app" -> launchApp(context, svc, args, t)
+                 "android_open_intent" -> openIntent(context, svc, args, t)
++                "android_call" -> callNumber(context, args.getString("number"))
+                 "android_wait_for" -> waitFor(svc, args, t)
+                 "android_press_key" -> pressKey(svc, args.getString("key"), t)
+                 "android_virtual_screen" -> virtualScreen(context, svc, args)
+@@ -944,6 +949,24 @@ object AndroidAutomation {
+         }
+     }
+ 
++    private suspend fun callNumber(context: Context, raw: String): JSONObject {
++        val number = raw.filterNot { it in " -()." }
++        // digits only: no * or #, so service (USSD) codes can't be sent through this tool
++        if (!Regex("^\\+?[0-9]{3,15}$").matches(number)) return error("Not a phone number: $raw")
++        if (DeviceAccess.notReadyMessage() == null) {
++            val result = DeviceAccess.shell("am start -a android.intent.action.CALL -d tel:$number", 15)
++            if (result.exitCode == 0 && !result.output.contains("Error") && !result.output.contains("Exception")) {
++                return text("Calling $number.")
++            }
++        }
++        return try {
++            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++            text("Opened the dialer with $number. The user needs to tap Call.")
++        } catch (e: android.content.ActivityNotFoundException) {
++            error("This device has no dialer app.")
++        }
++    }
++
+     private suspend fun waitFor(svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
+         val timeout = args.optLong("timeout_ms", 5_000).coerceIn(100, 30_000)
+         val wanted = args.optString("text").ifBlank { null }
